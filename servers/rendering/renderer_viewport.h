@@ -217,6 +217,10 @@ private:
 	void _resize_occlusion_culling_buffer(const Size2i &p_size);
 
 public:
+	// Tessera hook: the Tessera renderer does its own temporal upscale in the FSR 2 mode, also with
+	// the Mobile method (modules/tessera_renderer sets this when it is in use).
+	static inline bool tessera_temporal_upscale = false;
+
 	RID viewport_allocate();
 	void viewport_initialize(RID p_rid);
 
