@@ -588,6 +588,9 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 	_register_requested_device_extension(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, false);
 	// Tessera hook: GPU-driven draws take their count from a buffer.
 	_register_requested_device_extension(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME, false);
+	// Tessera hook: 64-bit image atomics for the software raster (depth and ID in one atomic).
+	_register_requested_device_extension(VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME, false);
+	_register_requested_device_extension(VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME, false);
 
 	// We don't actually use this extension, but some runtime components on some platforms
 	// can and will fill the validation layers with useless info otherwise if not enabled.
@@ -918,6 +921,8 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities() {
 		VkPhysicalDeviceRayTracingPipelineFeaturesKHR raytracing_pipeline_features = {};
 		VkPhysicalDeviceSynchronization2FeaturesKHR sync_2_features = {};
 		VkPhysicalDeviceRayTracingValidationFeaturesNV raytracing_validation_features = {};
+		VkPhysicalDeviceShaderAtomicInt64Features atomic_int64_features = {}; // Tessera hook.
+		VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT image_atomic_int64_features = {}; // Tessera hook.
 
 		const bool use_1_2_features = physical_device_properties.apiVersion >= VK_API_VERSION_1_2;
 		if (use_1_2_features) {
@@ -1008,10 +1013,25 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities() {
 			next_features = &sync_2_features;
 		}
 
+		// Tessera hook: 64-bit image atomics.
+		const bool query_int64_atomics = enabled_device_extension_names.has(VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME) && enabled_device_extension_names.has(VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME);
+		if (query_int64_atomics) {
+			atomic_int64_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES;
+			atomic_int64_features.pNext = next_features;
+			next_features = &atomic_int64_features;
+			image_atomic_int64_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_IMAGE_ATOMIC_INT64_FEATURES_EXT;
+			image_atomic_int64_features.pNext = next_features;
+			next_features = &image_atomic_int64_features;
+		}
+
 		VkPhysicalDeviceFeatures2 device_features_2 = {};
 		device_features_2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 		device_features_2.pNext = next_features;
 		functions.GetPhysicalDeviceFeatures2(physical_device, &device_features_2);
+
+		if (query_int64_atomics) { // Tessera hook.
+			image_int64_atomics_support = atomic_int64_features.shaderBufferInt64Atomics && image_atomic_int64_features.shaderImageInt64Atomics && physical_device_features.shaderInt64;
+		}
 
 		if (use_1_2_features) {
 #ifdef MACOS_ENABLED
@@ -1397,6 +1417,20 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		pipeline_cache_control_features.pNext = create_info_next;
 		pipeline_cache_control_features.pipelineCreationCacheControl = pipeline_cache_control_support;
 		create_info_next = &pipeline_cache_control_features;
+	}
+
+	// Tessera hook: 64-bit image atomics.
+	VkPhysicalDeviceShaderAtomicInt64Features atomic_int64_features = {};
+	VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT image_atomic_int64_features = {};
+	if (image_int64_atomics_support) {
+		atomic_int64_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_INT64_FEATURES;
+		atomic_int64_features.pNext = create_info_next;
+		atomic_int64_features.shaderBufferInt64Atomics = VK_TRUE;
+		create_info_next = &atomic_int64_features;
+		image_atomic_int64_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_IMAGE_ATOMIC_INT64_FEATURES_EXT;
+		image_atomic_int64_features.pNext = create_info_next;
+		image_atomic_int64_features.shaderImageInt64Atomics = VK_TRUE;
+		create_info_next = &image_atomic_int64_features;
 	}
 
 	VkPhysicalDeviceFaultFeaturesEXT device_fault_features = {};
@@ -7397,6 +7431,8 @@ bool RenderingDeviceDriverVulkan::has_feature(Features p_feature) {
 			return buffer_device_address_support;
 		case SUPPORTS_DRAW_INDIRECT_COUNT: // Tessera hook.
 			return enabled_device_extension_names.has(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
+		case SUPPORTS_IMAGE_ATOMIC_64_BIT: // Tessera hook.
+			return image_int64_atomics_support;
 		case SUPPORTS_IMAGE_ATOMIC_32_BIT:
 #if (defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED))
 			// MoltenVK has previously had issues with 32-bit atomics on images.

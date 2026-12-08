@@ -1037,6 +1037,7 @@ public:
 		SUPPORTS_RAYTRACING_PIPELINE,
 		SUPPORTS_HDR_OUTPUT,
 		SUPPORTS_DRAW_INDIRECT_COUNT, // Tessera hook: draw_list_draw_indirect() with a count buffer.
+		SUPPORTS_IMAGE_ATOMIC_64_BIT, // Tessera hook: 64-bit atomics on R64_UINT storage images.
 	};
 
 	enum SubgroupOperations {
